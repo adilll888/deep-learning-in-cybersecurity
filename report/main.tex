@@ -1,0 +1,666 @@
+\documentclass[11pt,a4paper]{article}
+% ---------------------------------------------------------------- packages
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{adjustbox}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage[hidelinks]{hyperref}
+
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=2pt,topsep=4pt}
+\graphicspath{{../figures/}}
+\numberwithin{equation}{section}
+\renewcommand{\thetable}{\arabic{table}}
+\renewcommand{\thefigure}{\arabic{figure}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small DLC --- Assignment 1}
+\rhead{\small CIC-IDS2017: leakage-free intrusion detection}
+\cfoot{\small Page \thepage\ of \pageref{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\lstset{basicstyle=\ttfamily\footnotesize, frame=single, columns=fullflexible,
+        keywordstyle=\color{blue!60!black}, commentstyle=\color{green!40!black},
+        language=Python, breaklines=true}
+
+\newcommand{\todo}[1]{{\color{red!75!black}\bfseries #1}}
+
+\begin{document}
+% ================================================================ TITLE PAGE
+\begin{titlepage}
+\thispagestyle{empty}
+\centering
+{\large Astana IT University\par}
+\vspace{0.4cm}
+{\large Course: \textbf{DLC --- Deep Learning in Cybersecurity}\par}
+{\large Academic Year 2026--2027\par}
+\vspace{2.5cm}
+{\Huge\bfseries Assignment 1\par}
+\vspace{0.4cm}
+{\LARGE Leakage-Free Intrusion Detection on CIC-IDS2017:\\[2pt]
+Logistic Regression, Gradient Boosting and a Residual PyTorch MLP\par}
+\vspace{0.6cm}
+{\large Section: \todo{[assignment section number]}\par}
+\vspace{2.5cm}
+\begin{tabular}{ll}
+\toprule
+\textbf{Student full name} & \textbf{Student ID} \\
+\midrule
+\todo{[Student 1 full name]} & \todo{[ID]} \\
+\todo{[Student 2 full name]} & \todo{[ID]} \\
+\bottomrule
+\end{tabular}
+
+\vspace{1.5cm}
+{\large Instructor: Beibarys Tulenov\par}
+\vfill
+{\large Group: \todo{[group]} \hfill Submission date: \todo{[date]}\par}
+\vspace{0.3cm}
+{\small Code repository: \url{https://github.com/adilll888/deep-learning-in-cybersecurity}\par}
+\end{titlepage}
+
+\tableofcontents
+\listoffigures
+\listoftables
+\clearpage
+
+% ================================================================ 1
+\section{Introduction and experimental setup}
+The task is binary classification of network flows from CIC-IDS2017~\cite{sharafaldin2018}:
+\texttt{BENIGN} (label 0) versus any attack (label 1). Three model families are compared on
+\emph{identical} splits and preprocessing: a regularised Logistic Regression, a
+gradient-boosted tree ensemble (\texttt{HistGradientBoostingClassifier}) and a custom residual
+multilayer perceptron (MLP) in PyTorch. The emphasis of the assignment is on
+\emph{methodological correctness}: no information may leak from validation/test data into
+training, model selection or thresholding, and generalisation must be tested on a regime that
+the models have never seen.
+
+\paragraph{Data used.} The \texttt{GeneratedLabelledFlows} release of CIC-IDS2017 (8 CSV files,
+Monday 3 July -- Friday 7 July 2017, 2{,}830{,}743 flows, 84 columns + label) was used in full.
+No subsampling was necessary.
+
+\paragraph{Hardware and software.} All reported runs were executed on a 2-core x86-64 CPU with
+8~GB RAM and no GPU (Linux), Python~3.13, PyTorch~2.x, scikit-learn~1.9, pandas~3.0. Peak memory of
+the full pipeline is $\approx$4~GB (numeric columns are stored as \texttt{float32} and
+preprocessing works in chunks). The full notebook runs in about 35~minutes. The code is
+device-agnostic: on Apple-Silicon machines the MLP trains on the GPU (MPS) automatically.
+
+\paragraph{Reproducibility.} All code is in the repository (Section~\ref{sec:repro}); every table
+in this report is generated automatically from the CSV files written by the notebook. Fixed seeds:
+split assignment 42; benchmark seeds 42, 1024, 2026.
+
+% ================================================================ 2
+\section{Part A --- Leakage-free data engineering and split audit}
+\subsection{Dataset shape and class distribution}
+After stripping header spaces, removing 288{,}602 completely empty rows contained in the Thursday
+morning file and normalising attack names (the raw file uses a broken dash character in
+``Web Attack -- \dots''), the dataset has 2{,}830{,}743 flows and 77 numeric flow features plus
+6 identifier columns and the label. Table~\ref{tab:classes} and Figure~\ref{fig:classes} show the
+extreme imbalance: 80.3\,\% of flows are benign and the rarest class (Heartbleed) has only 11
+flows --- about 200{,}000 times fewer than BENIGN.
+
+\begin{table}[H]
+\centering
+\caption{Flows per class and capture day (complete dataset, before deduplication).}
+\label{tab:classes}
+\begin{adjustbox}{max width=\textwidth}\input{tables/A1_class_counts.tex}\end{adjustbox}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{fig_A1_class_counts.png}
+\caption{Number of flows per class on a logarithmic axis.}
+\label{fig:classes}
+\end{figure}
+
+\subsection{Data-quality audit}
+Table~\ref{tab:quality} lists the exact counts of problematic values. All 1{,}358 NaN cells are
+in \texttt{Flow Bytes/s}; the 4{,}376 $+\infty$ cells are in \texttt{Flow Bytes/s} (1{,}509) and
+\texttt{Flow Packets/s} (2{,}867). They come from flows with zero duration (division by zero in
+CICFlowMeter). Eight columns are constant (all bulk-transfer statistics and
+\texttt{Bwd PSH/URG Flags}); four are near-constant (\texttt{Fwd URG Flags}, \texttt{RST},
+\texttt{CWE}, \texttt{ECE Flag Count}). 630{,}960 rows are exact duplicates of another row
+(same 77 features and label).
+
+\begin{table}[H]
+\centering
+\caption{Data-quality audit on all 77 numeric flow features.}
+\label{tab:quality}
+\begin{adjustbox}{max width=\textwidth}\input{tables/A2_quality.tex}\end{adjustbox}
+\end{table}
+
+\subsection{Leakage audit and feature decisions}
+\label{sec:leakage}
+The following leakage vectors were examined, using \textbf{training rows only} for every
+data-driven decision:
+
+\begin{enumerate}
+\item \textbf{Identifiers.} \texttt{Flow ID}, \texttt{Source/Destination IP},
+\texttt{Source/Destination Port} and \texttt{Timestamp} identify a host, a connection or a
+moment. In CIC-IDS2017 every attack originates from a small set of attacker IPs during known time
+windows, so a model given these columns would learn ``\emph{this IP / this minute is an attack}''
+rather than traffic behaviour. They are dropped; \texttt{Timestamp} is used only to build split
+groups.
+\item \textbf{Duplicated column.} \texttt{Fwd Header Length.1} is a byte-for-byte copy of
+\texttt{Fwd Header Length} (a known CICFlowMeter bug~\cite{engelen2021}).
+\item \textbf{Constant and identical columns.} On the training split six pairs of columns are
+identical (e.g.\ \texttt{Subflow Fwd Packets} $=$ \texttt{Total Fwd Packets},
+\texttt{SYN Flag Count} $=$ \texttt{Fwd PSH Flags}); the second column of each pair is removed.
+\item \textbf{Testbed fingerprint (session leakage).} Table~\ref{tab:fingerprint} shows the most
+frequent TCP initial window per class. Almost every attack class has
+\texttt{Init\_Win\_bytes\_forward} $=29200$, the default window of the single Linux (Kali) attacker
+machine in the testbed, while benign traffic is dominated by $-1$ (not observed). These columns
+therefore describe \emph{the attacker's computer}, not the attack. The effect was measured with a
+fixed tree model (Table~\ref{tab:ablation}): the fingerprint barely changes validation PR-AUC
+(0.9995~$\to$~0.9999) but \textbf{drops PR-AUC on the unseen Friday capture from 0.829 to 0.626}.
+This is exactly the behaviour of a leaked shortcut --- it looks harmless in-distribution and fails
+under shift --- so both \texttt{Init\_Win\_bytes} columns are dropped.
+\item \textbf{Strongly separating flow counters.} The single-feature ROC-AUC of every remaining
+feature on the training split was computed. The highest values (\texttt{Fwd IAT Max} 0.947,
+\texttt{Flow IAT Max} 0.935, \texttt{Fwd IAT Mean} 0.933) are high but far from 1.0, i.e.\ no single
+timing or packet counter encodes the label on its own. These are genuine behavioural statistics
+(DoS tools produce characteristic inter-arrival times) and are kept; their link to specific
+capture bursts is controlled by the window-based split and stress-tested on Friday.
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\caption{Most frequent TCP initial-window value per class on the training split (share of the
+class in brackets). $-1$ means ``not observed''.}
+\label{tab:fingerprint}
+\begin{adjustbox}{max width=\textwidth}\input{tables/A5_fingerprint.tex}\end{adjustbox}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Ablation of the fingerprint features with the same untuned
+HistGradientBoosting model (depth 6, learning rate 0.1).}
+\label{tab:ablation}
+\begin{adjustbox}{max width=\textwidth}\input{tables/A6_ablation.tex}\end{adjustbox}
+\end{table}
+
+Table~\ref{tab:dropped} documents every dropped column. Near-constant flags are kept because a
+rare flag value can still be informative. The \textbf{61 retained features} are:
+
+{\sloppy\footnotesize\input{tables/A5_kept.tex}\par}
+
+\begin{table}[H]
+\centering
+\caption{Dropped columns and the reason for each decision.}
+\label{tab:dropped}
+\begin{adjustbox}{max width=\textwidth}\input{tables/A5_dropped.tex}\end{adjustbox}
+\end{table}
+
+\paragraph{Deduplication.} Duplicates are removed \emph{before} splitting; otherwise the same
+flow vector could appear in Train and in Test, inflating test scores. On the Monday--Thursday data
+this removed 401{,}254 exact duplicates and 290 rows whose identical feature vector carried
+different labels (145 BENIGN, 143 DoS Hulk, 2 slowloris), which no model can learn.
+
+\subsection{Leakage-free split and shift check}
+\paragraph{Held-out regime.} The whole Friday capture (703{,}245 flows) is removed \emph{first},
+before deduplication, auditing and tuning, and is used only for the regime-shift test
+(Section~\ref{sec:shift}). It contains three attack families that never occur Monday--Thursday:
+Bot, PortScan and DDoS.
+
+\paragraph{Why not split by row order?} The CSV rows are \emph{not} chronological (e.g.\ Monday
+jumps 08:55~$\to$~14:40~$\to$~10:34), and afternoon timestamps are written in 12-hour format
+without AM/PM. Timestamps were therefore repaired (hours $<8$ shifted by $+12$\,h; the capture ran
+08:42--17:10) and splitting is done on real time.
+
+\paragraph{Group-aware split.} Each flow receives the group key
+$g = \texttt{day}\_\texttt{HH:MM}$ of its 5-minute capture window (398 windows Monday--Thursday).
+\emph{Whole windows} are assigned to splits; flows are never shuffled individually:
+\begin{enumerate}
+\item windows containing attacks are grouped by (day, dominant attack type) and, inside each
+group, shuffled (seed 42) and assigned to the split with the largest \emph{relative} deficit, so an
+attack campaign lasting $\ge 3$ windows reaches all three splits;
+\item benign-only windows from all days are pooled, shuffled and fill the remaining global quota.
+\end{enumerate}
+The result is 70.01\,\% / 15.01\,\% / 14.98\,\% of rows (1{,}208{,}348 / 259{,}094 / 258{,}512 flows).
+
+\paragraph{Proof of zero overlap.} Table~\ref{tab:overlap} counts keys present in more than one
+split. The group key has \textbf{zero} overlap in every pair (asserted in the notebook).
+\texttt{Flow ID} and \texttt{Source IP} do repeat: the same hosts talk to the same services all
+week (e.g.\ DNS queries to 192.168.10.3:53), so the same 5-tuple re-occurs at different times.
+These are different flows, and since identifiers are not model inputs the model cannot exploit
+them.
+
+\begin{table}[H]
+\centering
+\caption{Number of distinct key values shared between splits.}
+\label{tab:overlap}
+\begin{adjustbox}{max width=\textwidth}\input{tables/A4_overlap.tex}\end{adjustbox}
+\end{table}
+
+\paragraph{Class shift between splits.} Table~\ref{tab:shift} and Figure~\ref{fig:shift} show how
+class distributions differ. Because windows are indivisible, short campaigns cannot be spread
+evenly: DoS GoldenEye (two windows) appears only in Train and Validation, SQL injection (21 flows
+within 3 minutes) only in Train, and XSS is much rarer in Test. The overall attack share rises from
+9.1\,\% (Train) to 15.5\,\% (Validation) and 21.1\,\% (Test), mainly because Test received several
+high-volume DoS Hulk windows. This is a realistic, mild distribution shift \emph{inside} the
+known attack types; the strong shift (unseen attack types) is tested on Friday.
+
+\begin{table}[H]
+\centering
+\caption{Flows per class and split after deduplication (Monday--Thursday).}
+\label{tab:shift}
+\begin{adjustbox}{max width=\textwidth}\input{tables/A4_class_shift.tex}\end{adjustbox}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{fig_A4_class_shift.png}
+\caption{Share of every attack class inside each split (log scale).}
+\label{fig:shift}
+\end{figure}
+
+\subsection{Train-only preprocessing}
+The same transformation is applied to every model (implemented in \texttt{src/preprocess.py}):
+\begin{align}
+z &= \operatorname{sign}(x)\,\log(1+|x|), \qquad x \in \{\pm\infty\} \mapsto \text{NaN},\label{eq:log}\\
+\tilde z_j &= \operatorname{clip}\!\left(\frac{\operatorname{impute}_{m_j}(z_j) - \mu_j}{\sigma_j},\,-10,\,10\right),\label{eq:scale}
+\end{align}
+where the median $m_j$, mean $\mu_j$ and standard deviation $\sigma_j$ of every feature $j$ are
+estimated on \textbf{Train only}; Validation, Test and Friday are only transformed. The signed log
+(\ref{eq:log}) is stateless and compresses features that span ten orders of magnitude (bytes/s,
+microseconds); clipping protects the MLP from extreme unseen values. As a check, the transformed
+Train data has mean $0.000$ and standard deviation $0.974$, while Validation and Test have means
+$+0.014$ and $+0.025$ --- they are \emph{not} re-centred, as required.
+
+% ================================================================ 3
+\section{Part B --- Classical baselines}
+Both baselines use exactly the arrays produced in Part~A. Hyper-parameters are selected by
+\textbf{validation PR-AUC}; for speed the search fits on a random 400k-row subsample of Train, and
+the winning configuration is then refitted on the full Train split. Class imbalance is handled with
+\texttt{class\_weight='balanced'}, which multiplies the loss of every flow by
+$w_c = N / (2 N_c)$.
+
+\paragraph{Logistic Regression.} The inverse regularisation strength $C$ was searched on a
+logarithmic grid (Table~\ref{tab:lr}). Validation PR-AUC increases with $C$ up to $C=10$ and
+then saturates ($C=100$ is slightly worse), so $C=10$ is selected. The fact that weak
+regularisation is preferred shows that the linear model \emph{under}-fits: a single hyperplane
+cannot separate all attack types.
+
+\begin{table}[H]
+\centering
+\caption{Logistic Regression: validation PR-AUC for each $C$.}
+\label{tab:lr}
+\begin{adjustbox}{max width=\textwidth}\input{tables/B1_logreg.tex}\end{adjustbox}
+\end{table}
+
+\paragraph{Tree ensemble.} \texttt{HistGradientBoostingClassifier} was tuned over depth,
+learning rate and minimum leaf size (L2 regularisation 1.0, up to 300 boosting iterations with
+internal early stopping), see Table~\ref{tab:hgb}. All configurations reach validation PR-AUC above
+0.9991; the selected configuration is depth 12, learning rate 0.05, minimum leaf size 20.
+
+\begin{table}[H]
+\centering
+\caption{HistGradientBoosting: validation PR-AUC for each configuration.}
+\label{tab:hgb}
+\begin{adjustbox}{max width=\textwidth}\input{tables/B2_hgb.tex}\end{adjustbox}
+\end{table}
+
+\paragraph{Cost.} Training time on the full Train split and inference latency per 1{,}000 flows
+(median of three passes over the whole Test set, same CPU) are reported in Table~\ref{tab:cost_b}.
+
+\begin{table}[H]
+\centering
+\caption{Training and inference cost of the baselines.}
+\label{tab:cost_b}
+\begin{adjustbox}{max width=\textwidth}\input{tables/B3_cost.tex}\end{adjustbox}
+\end{table}
+
+% ================================================================ 4
+\section{Part C --- PyTorch MLP}
+\subsection{Architecture}
+The model \texttt{ResidualMLP} (\texttt{src/mlp.py}) has an input projection, two pre-norm
+residual blocks and a bottleneck head:
+\begin{align}
+h_0 &= \operatorname{GELU}(\operatorname{LN}(W_0 x + b_0)),\quad W_0\in\mathbb{R}^{128\times 61},\label{eq:stem}\\
+h_{k} &= h_{k-1} + \operatorname{Drop}\big(W_{k,2}\,\operatorname{GELU}(W_{k,1}\operatorname{LN}(h_{k-1}))\big),\quad k=1,2,\label{eq:res}\\
+\hat y &= \sigma\big(w^\top \operatorname{Drop}(\operatorname{GELU}(\operatorname{LN}(W_h h_2)))\big),\quad W_h\in\mathbb{R}^{32\times128},\label{eq:head}
+\end{align}
+with dropout $p=0.2$ and 78{,}977 trainable parameters. The residual block in code:
+\begin{lstlisting}
+class ResidualBlock(nn.Module):
+    def forward(self, x):
+        h = self.fc1(self.norm(x))      # LayerNorm -> Linear
+        h = F.gelu(h)                   # non-linearity
+        h = self.drop(self.fc2(h))      # Linear -> Dropout
+        return x + h                    # skip connection
+\end{lstlisting}
+
+\paragraph{Justification of the architectural choices.}
+\begin{itemize}
+\item \textbf{Residual connections}~\cite{he2016}: in (\ref{eq:res}) each block only learns a
+correction to its input, and the identity path carries gradients directly to the first layers.
+Combined with strong dropout and weight decay this makes optimisation stable.
+\item \textbf{LayerNorm instead of BatchNorm}: attacks arrive in bursts, so the class mix and the
+feature statistics of a mini-batch vary strongly. LayerNorm normalises each flow on its own and
+behaves identically in training and inference.
+\item \textbf{Bottleneck head} (128~$\to$~32): forces a compact representation before the
+decision and reduces parameters in the last layers.
+\item \textbf{Cosine-annealing learning rate}~\cite{loshchilov2017}: large steps first, small steps
+at the end, which suits checkpoint restoration.
+\end{itemize}
+
+\subsection{Imbalance handling and optimisation}
+Two imbalance-aware losses were compared. Class-weighted binary cross-entropy uses
+$\text{pos\_weight} = N_{\text{benign}}/N_{\text{attack}} \approx 9.97$:
+\begin{equation}
+\mathcal L_{\text{wBCE}} = -\frac1N\sum_i\Big[\,\text{pos\_weight}\cdot y_i\log\hat y_i + (1-y_i)\log(1-\hat y_i)\Big].
+\label{eq:wbce}
+\end{equation}
+Focal loss~\cite{lin2017} additionally down-weights easy examples:
+\begin{equation}
+\mathcal L_{\text{focal}} = -\frac1N\sum_i \alpha_t\,(1-p_t)^{\gamma}\log p_t,\qquad \alpha=0.75,\ \gamma=2.
+\label{eq:focal}
+\end{equation}
+The optimiser is AdamW~\cite{loshchilov2019} with batch size 2048. Learning rate, weight decay
+and the loss were selected by validation PR-AUC (400k-row subsample, 8 epochs,
+Table~\ref{tab:mlp}). The best configuration is weighted BCE with $\text{lr}=3\cdot10^{-3}$ and
+weight decay $10^{-4}$. Focal loss was competitive (0.99875) but not better; with $\approx$10\,\%
+positives the explicit class weight is already sufficient.
+
+\begin{table}[H]
+\centering
+\caption{MLP search: validation PR-AUC (best epoch) per configuration.}
+\label{tab:mlp}
+\begin{adjustbox}{max width=\textwidth}\input{tables/C2_mlp.tex}\end{adjustbox}
+\end{table}
+
+\subsection{Early stopping and learning curves}
+Final models are trained on the full Train split for up to 30 epochs. After each epoch validation
+PR-AUC is computed; the best state is stored, training stops after 5 epochs without improvement and
+the \textbf{best checkpoint is restored}. Figure~\ref{fig:curves} shows the learning curves for the
+three seeds: training loss decreases smoothly, while validation loss and PR-AUC fluctuate from
+epoch to epoch. The fluctuation comes from the high learning rate and from the shift between Train
+and Validation (Validation contains far more DoS GoldenEye). This is why early stopping on
+\emph{validation PR-AUC} with checkpoint restoration matters: the restored epochs (12, 8 and 7) are
+the peaks, not the last epochs.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig_C3_learning_curves.png}
+\caption{MLP learning curves for seeds 42, 1024 and 2026. Dotted lines mark the restored epoch.}
+\label{fig:curves}
+\end{figure}
+
+\subsection{Operating-threshold selection}
+Instead of the default cut-off 0.5, all thresholds on the validation precision--recall curve are
+evaluated and the one maximising
+\begin{equation}
+F_1 = \frac{2\,\text{Precision}\cdot\text{Recall}}{\text{Precision}+\text{Recall}}
+\label{eq:f1}
+\end{equation}
+is selected. $F_1$ balances detection (recall) against false alarms (precision); the FPR at the
+chosen point is reported as well. The threshold is then \textbf{frozen} and used unchanged on Test and
+Friday; the same rule is applied to the baselines. Figure~\ref{fig:thr} shows the sweep for the MLP
+(seed 42): the selected threshold is 0.540. Compared with 0.5 it removes 53 false alarms on
+Validation at the cost of 18 additional misses (Table~\ref{tab:thr}). The selected thresholds of
+all models range from 0.44 to 0.76, which confirms that 0.5 is not automatically the right value.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{fig_C4_threshold_sweep.png}
+\caption{Validation threshold sweep for the MLP (seed 42).}
+\label{fig:thr}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{MLP (seed 42) on Validation: selected threshold versus the naive 0.5.}
+\label{tab:thr}
+\begin{adjustbox}{max width=\textwidth}\input{tables/C4_threshold.tex}\end{adjustbox}
+\end{table}
+
+% ================================================================ 5
+\section{Part D --- Multi-seed benchmark, shift stress test and error analysis}
+\subsection{Multi-seed benchmark on Test}
+The MLP and the tree ensemble are trained with seeds 42, 1024 and 2026; Logistic Regression with
+the \texttt{lbfgs} solver is deterministic, so its standard deviation is 0 by construction.
+Table~\ref{tab:bench} reports mean $\pm$ standard deviation on the held-out Test split at each
+model's validation threshold; Table~\ref{tab:bench_cost} reports the compute cost; Figure~\ref{fig:pr}
+shows the precision--recall curves.
+
+\begin{table}[H]
+\centering
+\caption{Test results (mean $\pm$ std over 3 seeds). PR-AUC is the primary, threshold-free metric;
+the other metrics use the frozen validation threshold.}
+\label{tab:bench}
+\begin{adjustbox}{max width=\textwidth}\input{tables/D1_quality.tex}\end{adjustbox}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Compute cost (same CPU; inference = median over three passes on Test).}
+\label{tab:bench_cost}
+\begin{adjustbox}{max width=\textwidth}\input{tables/D1_cost.tex}\end{adjustbox}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\textwidth]{fig_D1_pr_curves.png}
+\caption{Test precision--recall curves (seed 42). Dots mark the operating point at the frozen
+validation threshold.}
+\label{fig:pr}
+\end{figure}
+
+\paragraph{Discussion.} Gradient boosting is the best model on every quality metric (PR-AUC
+0.9976, FPR 0.10\,\%), the MLP is close in PR-AUC (0.9939) and in precision, and Logistic
+Regression is clearly weaker (PR-AUC 0.931, FPR 2.6\,\%). The MLP's \emph{ranking} quality is
+stable across seeds (PR-AUC std 0.0015), but its recall varies strongly (0.94 / 0.87 / 0.88),
+while precision stays above 0.99 for every seed. The ranking is therefore fine; what differs is
+where the frozen threshold falls. DoS Hulk makes up 93\,\% of the test attacks, so if a threshold
+lands just above the scores of one group of Hulk flows, recall changes by several points at once.
+The threshold is calibrated on a validation set whose attack mix differs from Test
+(Table~\ref{tab:shift}), so a threshold that is optimal on Validation is not necessarily optimal
+on Test. Tree ensembles are known to be very strong on
+tabular data with heterogeneous, heavy-tailed features, because axis-aligned splits act directly
+on thresholds such as ``packet length $>$ x'' without needing scaling. In terms of cost the MLP
+has about 12$\times$ faster inference than the tree ensemble on CPU (1.4 vs.\ 16.4~ms per 1{,}000
+flows), but needs about twice the training time.
+
+\subsection{Regime-shift stress test on the unseen Friday}
+\label{sec:shift}
+The Friday capture (deduplicated: 507{,}328 flows, 25.9\,\% attacks: 128{,}016 DDoS, 1{,}958
+PortScan, 1{,}441 Bot) was never used for any decision. Table~\ref{tab:shiftres} compares Test and
+Friday; Figure~\ref{fig:shiftcls} shows detection per Friday class.
+
+\begin{table}[H]
+\centering
+\caption{Test versus Friday (unseen day and unseen attack families), mean over seeds; change in
+brackets.}
+\label{tab:shiftres}
+\begin{adjustbox}{max width=\textwidth}\input{tables/D2_shift.tex}\end{adjustbox}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\textwidth]{fig_D2_shift_by_class.png}
+\caption{Friday: specificity on benign traffic and recall per unseen attack family.}
+\label{fig:shiftcls}
+\end{figure}
+
+\paragraph{Which model degrades more gracefully?} All models lose a lot, which is expected: Bot,
+PortScan and DDoS were never seen. Benign traffic on the new day is still handled well (specificity
+$\ge$ 0.96), so the problem is missed attacks, not false alarms. The ranking of the models is
+reversed compared with Test:
+\begin{itemize}
+\item \textbf{Logistic Regression degrades most gracefully in recall} (0.85~$\to$~0.61): its single
+linear boundary encodes the general direction ``more packets / higher rates = suspicious'', which
+transfers partially to DDoS (62\,\% detected) and PortScan (47\,\%).
+\item \textbf{Gradient boosting keeps the best PR-AUC} (0.86) but its recall collapses to 0.33 at
+the frozen threshold: the trees carved tight, axis-aligned regions around the \emph{known} attack
+types, and DDoS flows fall partly outside them.
+\item \textbf{The MLP degrades most} (PR-AUC 0.99~$\to$~0.70, recall 0.21). Its smooth boundary
+was fitted very closely to the known DoS families and assigns low scores to the new DDoS/PortScan
+patterns.
+\item \textbf{Bot is missed by every model} (recall 0): bot traffic consists of small, regular
+command-and-control flows that look like ordinary benign client traffic.
+\end{itemize}
+The conclusion is that excellent in-distribution scores (PR-AUC $>$ 0.99) say little about
+detection of new attack families; flexible models are the most likely to overfit to the attacks
+seen in training.
+
+\subsection{Error analysis}
+Figure~\ref{fig:cm} shows the confusion matrices on Test (seed 42) and Table~\ref{tab:recall} the
+detection rate per class.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig_D3_confusion.png}
+\caption{Test confusion matrices at the frozen validation thresholds (seed 42).}
+\label{fig:cm}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Detection rate per class on Test (seed 42); for BENIGN the specificity is shown.}
+\label{tab:recall}
+\begin{adjustbox}{max width=\textwidth}\input{tables/D3_recall.tex}\end{adjustbox}
+\end{table}
+
+The profiles below use \emph{standardised} feature values (Eq.~\ref{eq:scale}): 0 is the typical
+training flow and $\pm1$ is one training standard deviation, so groups can be compared directly in
+the geometry the models see.
+
+\paragraph{Case 1 --- rare attacks missed as BENIGN (Infiltration).} Infiltration has only 20
+training and 10 test flows; the MLP detects 6 and misses 4 (HGB: 3 of 10, LR: 1 of 10). Table~\ref{tab:case1}
+shows why: the detected infiltration flows are long, multi-packet sessions (median
+\texttt{Total Fwd Packets} $+7.9$, \texttt{ACK Flag Count} $+1.7$), clearly far from benign. The
+missed ones are short, low-rate exchanges (\texttt{Total Fwd Packets} $+2.1$,
+\texttt{Flow Packets/s} $-0.9$) that lie in the dense region of ordinary benign client traffic.
+With 20 positive examples against 1.1 million benign ones, even with class weighting the decision
+boundary cannot carve a separate region for this sub-type: in the loss (Eq.~\ref{eq:wbce}) the 20
+infiltration flows weigh as much as about 200 benign flows, while the surrounding benign region
+contains thousands. Tree models suffer even more because a leaf needs at least 20 samples.
+
+\begin{table}[H]
+\centering
+\caption{Case 1: standardised medians of missed vs.\ detected Infiltration flows (MLP) and all benign flows.}
+\label{tab:case1}
+\begin{adjustbox}{max width=\textwidth}\input{tables/D3_case1_profile.tex}\end{adjustbox}
+\end{table}
+
+\paragraph{Case 2 --- benign bursts causing false alarms.} The MLP raises 420 false alarms on
+203{,}878 benign test flows (FPR 0.21\,\%). They are strongly clustered in time: the five worst
+windows hold 37.6\,\% of all false positives, and the worst one is \texttt{Monday\_10:40} (83 false
+alarms) --- Monday contains \emph{no attacks at all}, so this is a burst of purely benign traffic.
+Table~\ref{tab:case2} shows that the false positives are almost payload-free flows: very small
+packet sizes (\texttt{Fwd Packet Length Max} $-2.0$, \texttt{Bwd Packet Length Mean} $-1.8$,
+\texttt{Flow Bytes/s} $-1.7$) and set ACK flags ($+1.7$, the same value as true attacks). Such
+short, empty TCP exchanges (e.g.\ keep-alives, aborted connections during a burst of many
+connections) look like the half-open connections produced by DoS Hulk and slowloris. In feature
+space the two groups overlap, so no smooth boundary separates them completely.
+
+\begin{table}[H]
+\centering
+\caption{Case 2: standardised medians of MLP false positives, true negatives and detected attacks.}
+\label{tab:case2}
+\begin{adjustbox}{max width=\textwidth}\input{tables/D3_case2_profile.tex}\end{adjustbox}
+\end{table}
+
+\paragraph{Case 3 --- the MLP and the trees disagree.} On 2{,}755 of 258{,}512 test flows (1.1\,\%)
+exactly one of the two models raises an alarm (Table~\ref{tab:case3}). The MLP-only alarms are
+mostly DoS Hulk (1{,}675 correct detections the trees miss) but also 308 benign flows; the
+tree-only alarms are mainly DoS Hulk (625) and only 10 benign flows. To explain this
+geometrically, the share of attacks among the 25 nearest \emph{training} neighbours was computed
+(Table~\ref{tab:knn}). Flows on which both models agree sit in pure regions (98.2\,\% attack
+neighbours for detected attacks, 0.2\,\% for rejected benign flows). Disputed flows sit in
+\emph{mixed} regions (23.7\,\% and 8.6\,\%), i.e.\ on the decision boundary. In such regions the two
+model families interpolate differently: gradient boosting uses axis-aligned rectangular cells and
+follows the local majority (benign), whereas the MLP's smooth, oblique boundary extends the attack
+region along directions in which known DoS flows vary, catching more Hulk flows but also some
+benign ones. Figure~\ref{fig:pca} confirms that errors and disagreements concentrate at the edges
+where benign and attack clusters touch.
+
+\begin{table}[H]
+\centering
+\caption{Case 3: true classes of test flows on which the MLP and HGB (seed 42) disagree.}
+\label{tab:case3}
+\begin{adjustbox}{max width=\textwidth}\input{tables/D3_case3_dis.tex}\end{adjustbox}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Case 3: local label purity (share of attacks among the 25 nearest training flows).}
+\label{tab:knn}
+\begin{adjustbox}{max width=\textwidth}\input{tables/D3_case3_knn.tex}\end{adjustbox}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{fig_D3_pca_errors.png}
+\caption{Test flows projected on the first two principal components (fitted on Train), with MLP
+errors and MLP/HGB disagreements.}
+\label{fig:pca}
+\end{figure}
+
+% ================================================================ 6
+\section{Conclusions}
+\begin{itemize}
+\item A leakage-free protocol was built: identifiers and an attacker-host fingerprint removed,
+duplicates removed before splitting, 5-minute capture windows as indivisible groups with a
+verified zero overlap, train-only preprocessing, validation-only tuning and thresholding, and a
+completely held-out day.
+\item The attacker-host fingerprint (\texttt{Init\_Win\_bytes}) is a concrete example of hidden
+leakage: invisible on validation, but it reduces PR-AUC on the unseen day by 0.20.
+\item In-distribution, gradient boosting is best (PR-AUC 0.9976), the residual MLP is close
+(0.9939) with about 12$\times$ faster inference, and Logistic Regression is clearly weaker (0.931).
+\item Under a real regime shift (new attack families) all models degrade strongly; the most
+flexible model (MLP) degrades most, and Bot traffic is missed by every model. Rare attacks
+(Infiltration) and payload-free benign bursts are the main remaining error sources.
+\end{itemize}
+
+% ================================================================ 7
+\section{Reproducibility, code and use of AI}
+\label{sec:repro}
+\paragraph{Code.} Repository: \url{https://github.com/adilll888/deep-learning-in-cybersecurity}.\\
+The notebook
+\texttt{notebooks/assignment1.ipynb} contains all steps with outputs; reusable, commented code is
+in \texttt{src/}; every figure in \texttt{figures/} and every table in \texttt{results/} is produced
+by the notebook; \texttt{report/make\_tables.py} converts the result tables into this report.
+
+\paragraph{External code and data.} Only the public CIC-IDS2017 dataset~\cite{sharafaldin2018} and
+the open-source libraries PyTorch~\cite{paszke2019} and scikit-learn~\cite{pedregosa2011} were used.
+No external network scanning or confidential data were involved.
+
+\paragraph{Use of generative AI.} \todo{[To be completed by the team: state which parts were
+produced with the help of an AI assistant and what you checked and verified yourselves, as required by
+the course policy.]}
+
+% ================================================================ refs
+\begin{thebibliography}{9}\small
+\bibitem{sharafaldin2018} I.~Sharafaldin, A.~H.~Lashkari, A.~A.~Ghorbani, ``Toward generating a new
+intrusion detection dataset and intrusion traffic characterization,'' in \emph{Proc.\ ICISSP}, 2018,
+pp.~108--116.
+\bibitem{engelen2021} G.~Engelen, V.~Rimmer, W.~Joosen, ``Troubleshooting an intrusion detection
+dataset: the CICIDS2017 case study,'' in \emph{IEEE Security and Privacy Workshops (SPW)}, 2021.
+\bibitem{he2016} K.~He, X.~Zhang, S.~Ren, J.~Sun, ``Deep residual learning for image recognition,''
+in \emph{Proc.\ CVPR}, 2016.
+\bibitem{lin2017} T.-Y.~Lin, P.~Goyal, R.~Girshick, K.~He, P.~Doll\'ar, ``Focal loss for dense
+object detection,'' in \emph{Proc.\ ICCV}, 2017.
+\bibitem{loshchilov2019} I.~Loshchilov, F.~Hutter, ``Decoupled weight decay regularization,'' in
+\emph{Proc.\ ICLR}, 2019.
+\bibitem{loshchilov2017} I.~Loshchilov, F.~Hutter, ``SGDR: Stochastic gradient descent with warm
+restarts,'' in \emph{Proc.\ ICLR}, 2017.
+\bibitem{paszke2019} A.~Paszke et al., ``PyTorch: an imperative style, high-performance deep
+learning library,'' in \emph{Proc.\ NeurIPS}, 2019.
+\bibitem{pedregosa2011} F.~Pedregosa et al., ``Scikit-learn: machine learning in Python,''
+\emph{JMLR}, vol.~12, pp.~2825--2830, 2011.
+\end{thebibliography}
+
+
+\end{document}

@@ -1,0 +1,3 @@
+,val PR-AUC,Friday PR-AUC
+without Init_Win (used),0.9995,0.8291
+with Init_Win,0.9999,0.626

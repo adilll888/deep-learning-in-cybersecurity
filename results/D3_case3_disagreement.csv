@@ -1,0 +1,9 @@
+,"MLP=attack, HGB=benign","HGB=attack, MLP=benign"
+BENIGN,308,10
+DoS Hulk,1675,625
+DoS Slowhttptest,38,1
+DoS slowloris,75,0
+FTP-Patator,3,4
+Infiltration,4,1
+SSH-Patator,0,8
+Web Attack - XSS,3,0

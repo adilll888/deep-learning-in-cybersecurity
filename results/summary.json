@@ -1,0 +1,39 @@
+{
+  "features_retained": 61,
+  "mlp_params": 78977,
+  "best_lr": {
+    "C": 10.0
+  },
+  "best_hgb": {
+    "max_depth": 12,
+    "learning_rate": 0.05,
+    "min_samples_leaf": 20,
+    "l2": 1.0
+  },
+  "best_mlp": {
+    "loss": "weighted_bce",
+    "lr": 0.003,
+    "weight_decay": 0.0001
+  },
+  "thresholds": {
+    "LogReg-0": 0.4405190944671631,
+    "HGB-42": 0.7619353597459302,
+    "MLP-42": 0.540410578250885,
+    "HGB-1024": 0.5554018056951411,
+    "MLP-1024": 0.49091091752052307,
+    "HGB-2026": 0.5501383319378645,
+    "MLP-2026": 0.7347697019577026
+  },
+  "split_rows": {
+    "train": 1208348,
+    "val": 259094,
+    "test": 258512
+  },
+  "attack_rate": {
+    "train": 0.09115834180219605,
+    "val": 0.15494376558314743,
+    "test": 0.2113402859441728
+  },
+  "shift_rows": 507328,
+  "case1_class": "Infiltration"
+}

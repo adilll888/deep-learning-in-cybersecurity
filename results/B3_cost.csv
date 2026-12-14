@@ -1,0 +1,3 @@
+,Train time (s),"Inference (ms / 1,000 flows)"
+Logistic Regression,49.36,0.046
+HistGradientBoosting,64.185,16.398

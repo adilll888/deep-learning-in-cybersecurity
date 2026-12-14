@@ -1,0 +1,85 @@
+Feature,Decision,Reason
+Flow ID,dropped,identifier: host / connection / time -> memorisation leakage
+Source IP,dropped,identifier: host / connection / time -> memorisation leakage
+Source Port,dropped,identifier: host / connection / time -> memorisation leakage
+Destination IP,dropped,identifier: host / connection / time -> memorisation leakage
+Destination Port,dropped,identifier: host / connection / time -> memorisation leakage
+Timestamp,dropped,identifier: host / connection / time -> memorisation leakage
+Fwd Header Length.1,dropped,byte-for-byte copy of 'Fwd Header Length'
+Bwd PSH Flags,dropped,constant (single value)
+Bwd URG Flags,dropped,constant (single value)
+Fwd Avg Bytes/Bulk,dropped,constant (single value)
+Fwd Avg Packets/Bulk,dropped,constant (single value)
+Fwd Avg Bulk Rate,dropped,constant (single value)
+Bwd Avg Bytes/Bulk,dropped,constant (single value)
+Bwd Avg Packets/Bulk,dropped,constant (single value)
+Bwd Avg Bulk Rate,dropped,constant (single value)
+Subflow Fwd Packets,dropped,identical to 'Total Fwd Packets' on train
+Subflow Bwd Packets,dropped,identical to 'Total Backward Packets' on train
+Avg Fwd Segment Size,dropped,identical to 'Fwd Packet Length Mean' on train
+Avg Bwd Segment Size,dropped,identical to 'Bwd Packet Length Mean' on train
+SYN Flag Count,dropped,identical to 'Fwd PSH Flags' on train
+CWE Flag Count,dropped,identical to 'Fwd URG Flags' on train
+Init_Win_bytes_forward,dropped,attacker-host TCP-stack fingerprint (session leakage)
+Init_Win_bytes_backward,dropped,attacker-host TCP-stack fingerprint (session leakage)
+Protocol,retained,behavioural flow statistic
+Flow Duration,retained,behavioural flow statistic
+Total Fwd Packets,retained,behavioural flow statistic
+Total Backward Packets,retained,behavioural flow statistic
+Total Length of Fwd Packets,retained,behavioural flow statistic
+Total Length of Bwd Packets,retained,behavioural flow statistic
+Fwd Packet Length Max,retained,behavioural flow statistic
+Fwd Packet Length Min,retained,behavioural flow statistic
+Fwd Packet Length Mean,retained,behavioural flow statistic
+Fwd Packet Length Std,retained,behavioural flow statistic
+Bwd Packet Length Max,retained,behavioural flow statistic
+Bwd Packet Length Min,retained,behavioural flow statistic
+Bwd Packet Length Mean,retained,behavioural flow statistic
+Bwd Packet Length Std,retained,behavioural flow statistic
+Flow Bytes/s,retained,behavioural flow statistic
+Flow Packets/s,retained,behavioural flow statistic
+Flow IAT Mean,retained,behavioural flow statistic
+Flow IAT Std,retained,behavioural flow statistic
+Flow IAT Max,retained,behavioural flow statistic
+Flow IAT Min,retained,behavioural flow statistic
+Fwd IAT Total,retained,behavioural flow statistic
+Fwd IAT Mean,retained,behavioural flow statistic
+Fwd IAT Std,retained,behavioural flow statistic
+Fwd IAT Max,retained,behavioural flow statistic
+Fwd IAT Min,retained,behavioural flow statistic
+Bwd IAT Total,retained,behavioural flow statistic
+Bwd IAT Mean,retained,behavioural flow statistic
+Bwd IAT Std,retained,behavioural flow statistic
+Bwd IAT Max,retained,behavioural flow statistic
+Bwd IAT Min,retained,behavioural flow statistic
+Fwd PSH Flags,retained,behavioural flow statistic
+Fwd URG Flags,retained,"near-constant, kept (rare but meaningful flag)"
+Fwd Header Length,retained,behavioural flow statistic
+Bwd Header Length,retained,behavioural flow statistic
+Fwd Packets/s,retained,behavioural flow statistic
+Bwd Packets/s,retained,behavioural flow statistic
+Min Packet Length,retained,behavioural flow statistic
+Max Packet Length,retained,behavioural flow statistic
+Packet Length Mean,retained,behavioural flow statistic
+Packet Length Std,retained,behavioural flow statistic
+Packet Length Variance,retained,behavioural flow statistic
+FIN Flag Count,retained,behavioural flow statistic
+RST Flag Count,retained,"near-constant, kept (rare but meaningful flag)"
+PSH Flag Count,retained,behavioural flow statistic
+ACK Flag Count,retained,behavioural flow statistic
+URG Flag Count,retained,behavioural flow statistic
+ECE Flag Count,retained,"near-constant, kept (rare but meaningful flag)"
+Down/Up Ratio,retained,behavioural flow statistic
+Average Packet Size,retained,behavioural flow statistic
+Subflow Fwd Bytes,retained,behavioural flow statistic
+Subflow Bwd Bytes,retained,behavioural flow statistic
+act_data_pkt_fwd,retained,behavioural flow statistic
+min_seg_size_forward,retained,behavioural flow statistic
+Active Mean,retained,behavioural flow statistic
+Active Std,retained,behavioural flow statistic
+Active Max,retained,behavioural flow statistic
+Active Min,retained,behavioural flow statistic
+Idle Mean,retained,behavioural flow statistic
+Idle Std,retained,behavioural flow statistic
+Idle Max,retained,behavioural flow statistic
+Idle Min,retained,behavioural flow statistic

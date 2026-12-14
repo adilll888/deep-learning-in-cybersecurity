@@ -1,0 +1,15 @@
+# Dataset (too large for GitHub - see README for download instructions)
+data/
+*.zip
+*.parquet
+# Python / Jupyter
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+# macOS
+.DS_Store
+# LaTeX build files
+report/*.aux
+report/*.log
+report/*.out
+report/*.toc

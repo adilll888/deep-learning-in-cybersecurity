@@ -1,0 +1,14 @@
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Loss} & \textbf{lr} & \textbf{weight decay} & \textbf{Val PR-AUC} & \textbf{Best epoch} & \textbf{Time (s)} \\
+\midrule
+weighted BCE & 0.0003 & 0.0001 & 0.99825 & 6 & 30 \\
+weighted BCE & 0.0003 & 0.01 & 0.99825 & 6 & 28 \\
+weighted BCE & 0.001 & 0.0001 & 0.99867 & 8 & 26 \\
+weighted BCE & 0.001 & 0.01 & 0.99867 & 8 & 28 \\
+weighted BCE & 0.003 & 0.0001 & 0.99890 & 7 & 29 \\
+weighted BCE & 0.003 & 0.01 & 0.99812 & 5 & 28 \\
+focal & 0.001 & 0.0001 & 0.99875 & 7 & 30 \\
+\bottomrule
+\end{tabular}

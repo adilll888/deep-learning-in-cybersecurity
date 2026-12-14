@@ -1,0 +1,12 @@
+,missed,detected,benign (all)
+Flow Duration,1.24,1.46,-0.13
+Total Fwd Packets,2.1,7.89,-0.51
+Total Backward Packets,2.06,7.31,-0.27
+Flow Packets/s,-0.93,-0.12,-0.09
+Flow Bytes/s,-0.68,0.49,0.17
+Fwd Packet Length Max,1.51,1.62,-0.09
+Bwd Packet Length Mean,-0.95,-0.95,0.19
+Flow IAT Mean,0.77,-0.07,0.0
+Packet Length Std,0.74,0.84,-0.07
+PSH Flag Count,0.51,-0.61,-0.61
+ACK Flag Count,0.56,1.7,-0.59

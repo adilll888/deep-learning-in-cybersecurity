@@ -1,0 +1,30 @@
+\footnotesize
+\begin{tabular}{ll}
+\toprule
+\textbf{Feature} & \textbf{Reason} \\
+\midrule
+Flow ID & identifier: host / connection / time -> memorisation leakage \\
+Source IP & identifier: host / connection / time -> memorisation leakage \\
+Source Port & identifier: host / connection / time -> memorisation leakage \\
+Destination IP & identifier: host / connection / time -> memorisation leakage \\
+Destination Port & identifier: host / connection / time -> memorisation leakage \\
+Timestamp & identifier: host / connection / time -> memorisation leakage \\
+Fwd Header Length.1 & byte-for-byte copy of 'Fwd Header Length' \\
+Bwd PSH Flags & constant (single value) \\
+Bwd URG Flags & constant (single value) \\
+Fwd Avg Bytes/Bulk & constant (single value) \\
+Fwd Avg Packets/Bulk & constant (single value) \\
+Fwd Avg Bulk Rate & constant (single value) \\
+Bwd Avg Bytes/Bulk & constant (single value) \\
+Bwd Avg Packets/Bulk & constant (single value) \\
+Bwd Avg Bulk Rate & constant (single value) \\
+Subflow Fwd Packets & identical to 'Total Fwd Packets' on train \\
+Subflow Bwd Packets & identical to 'Total Backward Packets' on train \\
+Avg Fwd Segment Size & identical to 'Fwd Packet Length Mean' on train \\
+Avg Bwd Segment Size & identical to 'Bwd Packet Length Mean' on train \\
+SYN Flag Count & identical to 'Fwd PSH Flags' on train \\
+CWE Flag Count & identical to 'Fwd URG Flags' on train \\
+Init\_Win\_bytes\_forward & attacker-host TCP-stack fingerprint (session leakage) \\
+Init\_Win\_bytes\_backward & attacker-host TCP-stack fingerprint (session leakage) \\
+\bottomrule
+\end{tabular}
